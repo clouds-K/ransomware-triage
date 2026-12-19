@@ -1,0 +1,45 @@
+# --- Secrets (jamais dans Git) ---
+.env
+.env.*
+*.pem
+*.key
+*.p12
+secrets/
+
+# --- Échantillons et preuves (jamais dans Git) ---
+samples/
+evidence/
+*.mem
+*.dmp
+*.raw
+*.vmem
+*.E01
+*.exe.sample
+*.locked
+*.encrypted
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# --- Node / frontend ---
+node_modules/
+.next/
+
+# --- Données locales et IDE ---
+*.sqlite3
+*.db
+data/
+.vscode/
+.idea/
+
+# --- Docker ---
+docker-compose.override.yml
