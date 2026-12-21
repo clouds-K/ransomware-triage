@@ -1,0 +1,12 @@
+# Fins de ligne LF pour tout le texte, quel que soit le système
+* text=auto eol=lf
+
+# Fichiers binaires: ne jamais toucher
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
