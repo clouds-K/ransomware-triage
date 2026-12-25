@@ -25,7 +25,7 @@ class EntropyResult:
     size: int
 
 
-def _entropy_from_counts(counts: Iterable[int], total: int) -> float:
+def entropy_from_counts(counts: Iterable[int], total: int) -> float:
     if total == 0:
         return 0.0
     entropy = 0.0
@@ -38,7 +38,7 @@ def _entropy_from_counts(counts: Iterable[int], total: int) -> float:
 
 def entropy_of_bytes(data: bytes) -> float:
     """Entropie de Shannon d'une suite d'octets déjà en mémoire."""
-    return _entropy_from_counts(Counter(data).values(), len(data))
+    return entropy_from_counts(Counter(data).values(), len(data))
 
 
 def file_entropy(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES) -> EntropyResult:
@@ -54,4 +54,4 @@ def file_entropy(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES) -> Entrop
                 counts.update(chunk)
     except OSError as exc:
         raise UnsafeFileError("cannot read file") from exc
-    return EntropyResult(entropy=_entropy_from_counts(counts.values(), total), size=total)
+    return EntropyResult(entropy=entropy_from_counts(counts.values(), total), size=total)
