@@ -3,9 +3,19 @@ import os
 import pytest
 
 from triage.assessment import Verdict, analyze_file
+from triage.blocks import Pattern
 from triage.safeio import UnsafeFileError
 
 TEXT = b"Hello report text. " * 500
+BS = 4096
+
+
+def rnd(n_blocks):
+    return os.urandom(BS * n_blocks)
+
+
+def txt(n_blocks):
+    return b"A" * (BS * n_blocks)
 
 
 def write(tmp_path, name, data):
@@ -60,3 +70,31 @@ def test_evidence_does_not_contain_filename(tmp_path):
 def test_directory_is_rejected(tmp_path):
     with pytest.raises(UnsafeFileError):
         analyze_file(tmp_path)
+
+
+def test_valid_zip_header_with_encrypted_head_is_suspected_partial(tmp_path):
+    data = b"PK\x03\x04" + os.urandom(BS * 32 - 4) + txt(32)
+    result = analyze_file(write(tmp_path, "archive.zip", data))
+    assert result.verdict == Verdict.SUSPECTED_PARTIAL
+    assert result.blocks.pattern == Pattern.HIGH_PREFIX
+
+
+def test_valid_zip_header_with_intermittent_content_is_suspected_partial(tmp_path):
+    data = b"PK\x03\x04" + os.urandom(BS - 4) + txt(1) + (rnd(1) + txt(1)) * 9
+    result = analyze_file(write(tmp_path, "archive.zip", data))
+    assert result.verdict == Verdict.SUSPECTED_PARTIAL
+    assert result.blocks.pattern == Pattern.INTERMITTENT
+
+
+def test_mixed_pdf_is_not_flagged(tmp_path):
+    data = b"%PDF-1.7\n" + os.urandom(BS - 9) + txt(1) + (rnd(1) + txt(1)) * 9
+    result = analyze_file(write(tmp_path, "report.pdf", data))
+    assert result.blocks.pattern == Pattern.INTERMITTENT
+    assert result.verdict == Verdict.HEADER_VALID
+
+
+def test_zip_with_plain_head_and_high_tail_is_not_flagged(tmp_path):
+    data = b"PK\x03\x04" + b"A" * (BS * 32 - 4) + rnd(32)
+    result = analyze_file(write(tmp_path, "archive.zip", data))
+    assert result.blocks.pattern == Pattern.HIGH_SUFFIX
+    assert result.verdict == Verdict.HEADER_VALID

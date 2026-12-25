@@ -1,4 +1,4 @@
-"""Évaluation d'un fichier : signature + entropie, avec preuves explicites.
+"""Évaluation d'un fichier : signature + entropie + profil par blocs.
 
 Principe de conception : jamais de verdict absolu. Chaque verdict est
 accompagné de la liste des preuves qui l'ont produit, pour qu'un analyste
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from triage.blocks import BlockAnalyzer, BlockProfile, Pattern
 from triage.entropy import CHUNK_SIZE, DEFAULT_MAX_BYTES, entropy_from_counts
 from triage.filetype import HEADER_SIZE, detect_kind, expected_kind
 from triage.safeio import UnsafeFileError, open_regular_file
@@ -19,9 +20,15 @@ from triage.safeio import UnsafeFileError, open_regular_file
 # Valeur de départ, à calibrer sur des données réelles.
 HIGH_ENTROPY_THRESHOLD = 7.5
 
+# Formats dont le contenu sain est compressé de façon uniforme : une alternance
+# de zones lisibles et chiffrées y est anormale. Pour un PDF ou un fichier OLE2,
+# un contenu mixte est normal, donc l'alternance n'y est pas un signal.
+UNIFORM_KINDS = frozenset({"zip", "png", "jpeg", "gif", "gzip", "7z", "rar"})
+
 
 class Verdict(StrEnum):
     HEADER_VALID = "header_valid"
+    SUSPECTED_PARTIAL = "suspected_partial_encryption"
     LIKELY_ENCRYPTED = "likely_encrypted"
     INCONCLUSIVE = "inconclusive"
     LOW_ENTROPY = "low_entropy"
@@ -34,11 +41,16 @@ class FileAssessment:
     size: int
     detected_kind: str | None
     expected_kind: str | None
+    blocks: BlockProfile
     evidence: tuple[str, ...]
 
 
 def classify(
-    entropy: float, size: int, detected: str | None, expected: str | None
+    entropy: float,
+    size: int,
+    detected: str | None,
+    expected: str | None,
+    blocks: BlockProfile,
 ) -> tuple[Verdict, tuple[str, ...]]:
     """Règles de décision, séparées de la lecture pour être testables seules."""
     note = f"entropy {entropy:.2f} bits/byte"
@@ -53,10 +65,23 @@ def classify(
         )
 
     if detected is not None:
+        suspicious = blocks.pattern == Pattern.HIGH_PREFIX or (
+            blocks.pattern == Pattern.INTERMITTENT and detected in UNIFORM_KINDS
+        )
+        if suspicious:
+            return Verdict.SUSPECTED_PARTIAL, (
+                f"valid {detected} signature",
+                note,
+                f"{blocks.high_blocks} of {blocks.total_blocks} blocks of "
+                f"{blocks.block_size} bytes are high entropy (pattern {blocks.pattern})",
+                "header looks intact but content entropy is uneven: possible partial encryption",
+                "a healthy file with mixed content can show the same profile: confirm",
+            )
         return Verdict.HEADER_VALID, (
             f"valid {detected} signature",
             note,
-            "a valid header does not rule out partial encryption of the content",
+            "no suspicious block pattern for this file type",
+            "a valid header does not rule out other forms of partial encryption",
         )
 
     high = entropy >= HIGH_ENTROPY_THRESHOLD
@@ -88,9 +113,10 @@ def classify(
 
 
 def analyze_file(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES) -> FileAssessment:
-    """Lit le fichier UNE seule fois (en-tête + entropie), par blocs."""
+    """Lit le fichier UNE seule fois (en-tête, entropie, blocs), par morceaux."""
     p = Path(path)
     counts: Counter[int] = Counter()
+    analyzer = BlockAnalyzer()
     total = 0
     header = b""
     try:
@@ -102,18 +128,21 @@ def analyze_file(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES) -> FileAs
                 if total > max_bytes:
                     raise UnsafeFileError("file exceeds maximum allowed size")
                 counts.update(chunk)
+                analyzer.feed(chunk)
     except OSError as exc:
         raise UnsafeFileError("cannot read file") from exc
 
     entropy = entropy_from_counts(counts.values(), total)
+    blocks = analyzer.result()
     detected = detect_kind(header)
     expected = expected_kind(p.name)
-    verdict, evidence = classify(entropy, total, detected, expected)
+    verdict, evidence = classify(entropy, total, detected, expected, blocks)
     return FileAssessment(
         verdict=verdict,
         entropy=entropy,
         size=total,
         detected_kind=detected,
         expected_kind=expected,
+        blocks=blocks,
         evidence=evidence,
     )

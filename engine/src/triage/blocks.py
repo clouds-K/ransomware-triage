@@ -7,6 +7,9 @@ packé, archive...). Les seuils sont des valeurs de départ à calibrer.
 
 Seuls les blocs complets sont mesurés : le dernier bloc incomplet est ignoré,
 car l'entropie d'un petit échantillon est biaisée vers le bas.
+
+BlockAnalyzer fonctionne en flux : on lui donne les morceaux d'un fichier au
+fur et à mesure, ce qui permet de lire le fichier une seule fois.
 """
 
 from __future__ import annotations
@@ -116,17 +119,51 @@ class _RunTracker:
             self.truncated = True
 
 
+class BlockAnalyzer:
+    """Analyse en flux : feed() pour chaque morceau, puis result() une seule fois."""
+
+    def __init__(self, block_size: int = DEFAULT_BLOCK_SIZE) -> None:
+        if not MIN_BLOCK_SIZE <= block_size <= CHUNK_SIZE:
+            raise ValueError("invalid block size")
+        self._block_size = block_size
+        self._tracker = _RunTracker()
+        self._pending = b""
+        self._finished = False
+
+    def feed(self, chunk: bytes) -> None:
+        if self._finished:
+            raise RuntimeError("analyzer already finished")
+        data = self._pending + chunk
+        usable = len(data) - len(data) % self._block_size
+        for offset in range(0, usable, self._block_size):
+            counts = Counter(data[offset : offset + self._block_size])
+            entropy = entropy_from_counts(counts.values(), self._block_size)
+            self._tracker.add(entropy >= BLOCK_HIGH_THRESHOLD)
+        self._pending = data[usable:]
+
+    def result(self) -> BlockProfile:
+        if not self._finished:
+            self._tracker.finish()
+            self._finished = True
+        t = self._tracker
+        return BlockProfile(
+            block_size=self._block_size,
+            total_blocks=t.total,
+            high_blocks=t.high,
+            transitions=t.transitions,
+            pattern=classify_pattern(t.total, t.high, t.transitions, t.starts_high),
+            segments=tuple(t.segments),
+            segments_truncated=t.truncated,
+        )
+
+
 def analyze_blocks(
     path: str | Path,
     block_size: int = DEFAULT_BLOCK_SIZE,
     max_bytes: int = DEFAULT_MAX_BYTES,
 ) -> BlockProfile:
     """Mesure l'entropie de chaque bloc complet, en lecture par blocs de 1 Mo."""
-    if not MIN_BLOCK_SIZE <= block_size <= CHUNK_SIZE:
-        raise ValueError("invalid block size")
-
-    tracker = _RunTracker()
-    pending = b""
+    analyzer = BlockAnalyzer(block_size)
     total_bytes = 0
     try:
         with open_regular_file(path, max_bytes) as handle:
@@ -134,25 +171,7 @@ def analyze_blocks(
                 total_bytes += len(chunk)
                 if total_bytes > max_bytes:
                     raise UnsafeFileError("file exceeds maximum allowed size")
-                data = pending + chunk
-                usable = len(data) - len(data) % block_size
-                for offset in range(0, usable, block_size):
-                    counts = Counter(data[offset : offset + block_size])
-                    entropy = entropy_from_counts(counts.values(), block_size)
-                    tracker.add(entropy >= BLOCK_HIGH_THRESHOLD)
-                pending = data[usable:]
+                analyzer.feed(chunk)
     except OSError as exc:
         raise UnsafeFileError("cannot read file") from exc
-    tracker.finish()
-
-    return BlockProfile(
-        block_size=block_size,
-        total_blocks=tracker.total,
-        high_blocks=tracker.high,
-        transitions=tracker.transitions,
-        pattern=classify_pattern(
-            tracker.total, tracker.high, tracker.transitions, tracker.starts_high
-        ),
-        segments=tuple(tracker.segments),
-        segments_truncated=tracker.truncated,
-    )
+    return analyzer.result()
