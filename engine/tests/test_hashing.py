@@ -62,7 +62,7 @@ def test_symlink_is_rejected(tmp_path):
 
 
 def test_error_message_does_not_leak_filename(tmp_path):
-    sensitive_filename = "client-secret-name.bin"
+    distinctive_name = "acme-incident-evidence.bin"
     with pytest.raises(HashingError) as excinfo:
-        hash_file(tmp_path / sensitive_filename)
-    assert sensitive_filename not in str(excinfo.value)
+        hash_file(tmp_path / distinctive_name)
+    assert distinctive_name not in str(excinfo.value)
