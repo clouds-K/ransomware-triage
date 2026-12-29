@@ -1,4 +1,4 @@
-from triage.filetype import detect_kind, expected_kind
+from triage.filetype import detect_kind, expected_kind, is_text_like
 
 KNOWN_HEADERS = {
     "pdf": b"%PDF-1.7\n",
@@ -29,3 +29,14 @@ def test_expected_kind_from_extension():
     assert expected_kind("REPORT.PDF") == "pdf"
     assert expected_kind("data.locked") is None
     assert expected_kind("noextension") is None
+
+
+def test_jfif_is_expected_to_be_jpeg():
+    assert expected_kind("photo.jfif") == "jpeg"
+
+
+def test_is_text_like():
+    assert is_text_like("notes.TXT")
+    assert is_text_like("data.csv")
+    assert not is_text_like("report.docx")
+    assert not is_text_like("noextension")

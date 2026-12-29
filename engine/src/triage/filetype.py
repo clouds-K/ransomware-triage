@@ -37,6 +37,8 @@ EXPECTED_BY_EXTENSION: dict[str, str] = {
     ".png": "png",
     ".jpg": "jpeg",
     ".jpeg": "jpeg",
+    ".jfif": "jpeg",
+    ".jpe": "jpeg",
     ".gif": "gif",
     ".doc": "ole2",
     ".xls": "ole2",
@@ -59,3 +61,17 @@ def detect_kind(header: bytes) -> str | None:
 def expected_kind(filename: str) -> str | None:
     """Type attendu d'après l'extension, ou None si elle est inconnue."""
     return EXPECTED_BY_EXTENSION.get(PurePath(filename).suffix.lower())
+
+
+TEXT_EXTENSIONS = frozenset(
+    {
+        ".txt", ".csv", ".tsv", ".log", ".md", ".json", ".xml", ".html", ".htm",
+        ".py", ".js", ".css", ".ini", ".cfg", ".yaml", ".yml", ".sql",
+        ".bat", ".ps1", ".sh",
+    }
+)  # fmt: skip
+
+
+def is_text_like(filename: str) -> bool:
+    """Vrai si l'extension indique un fichier texte."""
+    return PurePath(filename).suffix.lower() in TEXT_EXTENSIONS

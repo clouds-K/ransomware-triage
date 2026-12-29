@@ -1,3 +1,4 @@
+import base64
 import os
 
 import pytest
@@ -79,11 +80,20 @@ def test_valid_zip_header_with_encrypted_head_is_suspected_partial(tmp_path):
     assert result.blocks.pattern == Pattern.HIGH_PREFIX
 
 
-def test_valid_zip_header_with_intermittent_content_is_suspected_partial(tmp_path):
-    data = b"PK\x03\x04" + os.urandom(BS - 4) + txt(1) + (rnd(1) + txt(1)) * 9
-    result = analyze_file(write(tmp_path, "archive.zip", data))
+def test_gzip_with_intermittent_content_is_suspected_partial(tmp_path):
+    data = b"\x1f\x8b\x08" + os.urandom(BS - 3) + txt(1) + (rnd(1) + txt(1)) * 9
+    result = analyze_file(write(tmp_path, "archive.gz", data))
     assert result.verdict == Verdict.SUSPECTED_PARTIAL
     assert result.blocks.pattern == Pattern.INTERMITTENT
+
+
+def test_mixed_docx_is_not_flagged(tmp_path):
+    # Cas observé à la calibration : un .docx sain peut contenir des entrées
+    # non compressées, donc un profil mixte.
+    data = b"PK\x03\x04" + os.urandom(BS - 4) + txt(1) + (rnd(1) + txt(1)) * 9
+    result = analyze_file(write(tmp_path, "report.docx", data))
+    assert result.blocks.pattern == Pattern.INTERMITTENT
+    assert result.verdict == Verdict.HEADER_VALID
 
 
 def test_mixed_pdf_is_not_flagged(tmp_path):
@@ -98,3 +108,32 @@ def test_zip_with_plain_head_and_high_tail_is_not_flagged(tmp_path):
     result = analyze_file(write(tmp_path, "archive.zip", data))
     assert result.blocks.pattern == Pattern.HIGH_SUFFIX
     assert result.verdict == Verdict.HEADER_VALID
+
+
+def test_random_content_in_text_file_is_likely_encrypted(tmp_path):
+    result = analyze_file(write(tmp_path, "notes.txt", os.urandom(200_000)))
+    assert result.verdict == Verdict.LIKELY_ENCRYPTED
+
+
+def test_random_content_in_jfif_file_is_likely_encrypted(tmp_path):
+    result = analyze_file(write(tmp_path, "photo.jfif", os.urandom(200_000)))
+    assert result.verdict == Verdict.LIKELY_ENCRYPTED
+
+
+def test_text_file_with_encrypted_head_is_suspected_partial(tmp_path):
+    result = analyze_file(write(tmp_path, "data.csv", rnd(32) + txt(32)))
+    assert result.blocks.pattern == Pattern.HIGH_PREFIX
+    assert result.verdict == Verdict.SUSPECTED_PARTIAL
+
+
+def test_text_file_with_intermittent_content_is_suspected_partial(tmp_path):
+    result = analyze_file(write(tmp_path, "app.log", (rnd(1) + txt(1)) * 10))
+    assert result.blocks.pattern == Pattern.INTERMITTENT
+    assert result.verdict == Verdict.SUSPECTED_PARTIAL
+
+
+def test_base64_blob_in_text_file_is_not_flagged(tmp_path):
+    # Le base64 plafonne à 6 bits/octet : ce n'est pas du chiffrement.
+    data = base64.b64encode(os.urandom(150_000))
+    result = analyze_file(write(tmp_path, "blob.json", data))
+    assert result.verdict == Verdict.LOW_ENTROPY

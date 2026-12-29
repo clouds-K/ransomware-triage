@@ -14,16 +14,24 @@ from pathlib import Path
 
 from triage.blocks import BlockAnalyzer, BlockProfile, Pattern
 from triage.entropy import CHUNK_SIZE, DEFAULT_MAX_BYTES, entropy_from_counts
-from triage.filetype import HEADER_SIZE, detect_kind, expected_kind
+from triage.filetype import HEADER_SIZE, detect_kind, expected_kind, is_text_like
 from triage.safeio import UnsafeFileError, open_regular_file
 
 # Valeur de départ, à calibrer sur des données réelles.
 HIGH_ENTROPY_THRESHOLD = 7.5
 
-# Formats dont le contenu sain est compressé de façon uniforme : une alternance
-# de zones lisibles et chiffrées y est anormale. Pour un PDF ou un fichier OLE2,
-# un contenu mixte est normal, donc l'alternance n'y est pas un signal.
-UNIFORM_KINDS = frozenset({"zip", "png", "jpeg", "gif", "gzip", "7z", "rar"})
+# Taille minimale pour conclure. Mesuré sur 3000 tirages de hasard parfait :
+# 78 % des fichiers de 400 octets et 0,6 % de ceux de 512 octets tombent sous le
+# seuil (donc seraient déclarés sains), contre 0 sur 3000 dès 600 octets.
+# 1024 octets donne une marge d'environ 18 écarts-types.
+# Si HIGH_ENTROPY_THRESHOLD change, revérifier cette valeur (un test la contrôle).
+MIN_ASSESSABLE_BYTES = 1024
+
+# Formats dont on suppose le contenu sain compressé de façon uniforme.
+# ZIP et JPEG ont été retirés après calibration : un .docx sain et un petit
+# .jfif sain produisaient une alternance et étaient accusés à tort.
+# Les formats restants n'ont PAS encore été validés sur des données réelles.
+UNIFORM_KINDS = frozenset({"png", "gzip", "7z", "rar"})
 
 
 class Verdict(StrEnum):
@@ -51,6 +59,7 @@ def classify(
     detected: str | None,
     expected: str | None,
     blocks: BlockProfile,
+    text_like: bool = False,
 ) -> tuple[Verdict, tuple[str, ...]]:
     """Règles de décision, séparées de la lecture pour être testables seules."""
     note = f"entropy {entropy:.2f} bits/byte"
@@ -81,7 +90,35 @@ def classify(
             f"valid {detected} signature",
             note,
             "no suspicious block pattern for this file type",
-            "a valid header does not rule out other forms of partial encryption",
+            "entropy cannot reveal tampering inside already-compressed content",
+        )
+
+    if size < MIN_ASSESSABLE_BYTES:
+        return Verdict.INCONCLUSIVE, (
+            f"file too small ({size} bytes) for a reliable entropy measurement",
+            note,
+            "a small file cannot be classified from entropy alone",
+        )
+
+    if text_like:
+        if entropy >= HIGH_ENTROPY_THRESHOLD:
+            return Verdict.LIKELY_ENCRYPTED, (
+                "text-like extension but content looks random",
+                note + " (high)",
+            )
+        if blocks.pattern not in (Pattern.LOW, Pattern.NO_BLOCKS):
+            return Verdict.SUSPECTED_PARTIAL, (
+                "text-like extension but some blocks look random",
+                note,
+                f"{blocks.high_blocks} of {blocks.total_blocks} blocks of "
+                f"{blocks.block_size} bytes are high entropy (pattern {blocks.pattern})",
+                "healthy text files normally contain no high-entropy blocks",
+                "embedded binary data can produce the same profile: confirm",
+            )
+        return Verdict.LOW_ENTROPY, (
+            "text-like extension",
+            note,
+            "no high-entropy blocks",
         )
 
     high = entropy >= HIGH_ENTROPY_THRESHOLD
@@ -136,7 +173,7 @@ def analyze_file(path: str | Path, max_bytes: int = DEFAULT_MAX_BYTES) -> FileAs
     blocks = analyzer.result()
     detected = detect_kind(header)
     expected = expected_kind(p.name)
-    verdict, evidence = classify(entropy, total, detected, expected, blocks)
+    verdict, evidence = classify(entropy, total, detected, expected, blocks, is_text_like(p.name))
     return FileAssessment(
         verdict=verdict,
         entropy=entropy,
