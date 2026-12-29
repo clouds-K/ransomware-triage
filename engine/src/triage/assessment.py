@@ -142,6 +142,15 @@ def classify(
             "could be encrypted data or an unsupported compressed format",
         )
 
+    if blocks.pattern not in (Pattern.LOW, Pattern.NO_BLOCKS):
+        return Verdict.INCONCLUSIVE, (
+            "no known signature and no expected type",
+            note,
+            f"{blocks.high_blocks} of {blocks.total_blocks} blocks of "
+            f"{blocks.block_size} bytes are high entropy (pattern {blocks.pattern})",
+            "mixed content: packed or compressed sections, or partial encryption",
+        )
+
     return Verdict.LOW_ENTROPY, (
         "no known signature",
         note,
