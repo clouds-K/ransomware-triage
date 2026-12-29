@@ -32,7 +32,11 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "S"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101"]
+# S101 : assert est normal dans les tests.
+# S311 : générateur pseudo-aléatoire volontaire (graine fixe, pas de cryptographie)
+# pour fabriquer des données de test reproductibles. Reste actif ailleurs.
+"tests/*" = ["S101", "S311"]
+"src/triage/calibration.py" = ["S311"]
 
 [tool.mypy]
 python_version = "3.12"
