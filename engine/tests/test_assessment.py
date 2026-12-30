@@ -80,11 +80,14 @@ def test_valid_zip_header_with_encrypted_head_is_suspected_partial(tmp_path):
     assert result.blocks.pattern == Pattern.HIGH_PREFIX
 
 
-def test_gzip_with_intermittent_content_is_suspected_partial(tmp_path):
-    data = b"\x1f\x8b\x08" + os.urandom(BS - 3) + txt(1) + (rnd(1) + txt(1)) * 9
-    result = analyze_file(write(tmp_path, "archive.gz", data))
-    assert result.verdict == Verdict.SUSPECTED_PARTIAL
-    assert result.blocks.pattern == Pattern.INTERMITTENT
+def test_intermittent_content_is_not_flagged_for_signature_types(tmp_path):
+    # Aucun format à signature n'est validé comme "uniforme". Cas réel observé :
+    # deux PNG sains avec 83 à 85 % de blocs hauts étaient accusés à tort.
+    for name, header in (("a.gz", b"\x1f\x8b\x08"), ("b.png", b"\x89PNG\r\n\x1a\n")):
+        data = header + os.urandom(BS - len(header)) + txt(1) + (rnd(1) + txt(1)) * 9
+        result = analyze_file(write(tmp_path, name, data))
+        assert result.blocks.pattern == Pattern.INTERMITTENT
+        assert result.verdict == Verdict.HEADER_VALID
 
 
 def test_mixed_docx_is_not_flagged(tmp_path):

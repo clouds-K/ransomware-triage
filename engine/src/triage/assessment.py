@@ -27,11 +27,13 @@ HIGH_ENTROPY_THRESHOLD = 7.5
 # Si HIGH_ENTROPY_THRESHOLD change, revérifier cette valeur (un test la contrôle).
 MIN_ASSESSABLE_BYTES = 1024
 
-# Formats dont on suppose le contenu sain compressé de façon uniforme.
-# ZIP et JPEG ont été retirés après calibration : un .docx sain et un petit
-# .jfif sain produisaient une alternance et étaient accusés à tort.
-# Les formats restants n'ont PAS encore été validés sur des données réelles.
-UNIFORM_KINDS = frozenset({"png", "gzip", "7z", "rar"})
+# Formats dont le contenu sain serait compressé de façon uniforme (une
+# alternance de blocs y serait alors anormale). Hypothèse INVALIDÉE par la
+# mesure pour ZIP/DOCX et JPEG (jeu de réglage), puis PNG (jeu réservé : deux
+# PNG sains avaient 83 à 85 % de blocs hauts et étaient accusés à tort).
+# Gzip, 7z et rar n'ont jamais été mesurés. Un format n'entre ici qu'après
+# avoir été mesuré sur des fichiers sains réels.
+UNIFORM_KINDS: frozenset[str] = frozenset()
 
 
 class Verdict(StrEnum):

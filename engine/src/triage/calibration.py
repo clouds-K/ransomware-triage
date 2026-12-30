@@ -189,6 +189,9 @@ def _process_file(path: Path, seed: int, workdir: Path, report: CalibrationRepor
     report.healthy_verdicts[healthy.verdict] += 1
     if outcome_of(healthy.verdict) is Outcome.DETECTED:
         report.false_alarms[_case_label(ext, len(data), healthy.verdict)] += 1
+        # Déjà signalé à l'état sain : une simulation ne pourrait pas prouver
+        # qu'elle a été détectée, donc ce fichier n'entre pas dans les scénarios.
+        return
 
     digest = hashlib.sha256(data).hexdigest()
     for scenario, spec in SCENARIOS.items():

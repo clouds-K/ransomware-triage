@@ -150,3 +150,13 @@ def test_mutate_intermittent_keeps_first_block_and_changes_second():
     out = mutate_intermittent(data, random.Random(1))
     assert out[:BS] == data[:BS]
     assert out[BS : 2 * BS] != data[BS : 2 * BS]
+
+
+def test_files_already_flagged_when_healthy_are_excluded_from_scenarios(tmp_path):
+    folder = make_corpus(tmp_path / "healthy")
+    # Un journal sain mais anormal (blocs aléatoires) : le moteur le signale déjà.
+    (folder / "weird.log").write_bytes((pseudo_random(BS, "a") + b"A" * BS) * 20)
+    report = run_calibration(folder)
+    assert report.healthy_total == 5
+    assert sum(report.false_alarms.values()) == 1
+    assert report.scenarios[Scenario.FULL].tested == 4
